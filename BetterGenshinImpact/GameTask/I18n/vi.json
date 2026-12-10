@@ -16,6 +16,7 @@
   "Domain.LeyLineDisorder": "Địa Mạch Bất Thường",
   "Domain.QuickSetup": "Lập\\s*Đội\\s*Nhanh",
   "Domain.StartChallenge": "BắtĐầuKhiêuChiến",
+  "Domain.RetryPrompt": "(?i)vẫn\\s*tiếp\\s*tục\\s*khiêu\\s*chiến",
   "Domain.PetrifiedTree": "(?i)Cổ\\s*Thụ\\s*Hóa\\s*Thạch",
   "Artifact.QuickSelect": "Chọn\\s*Nhanh",
   "Artifact.Star1": "Thánh\\s*Di\\s*Vật\\s*1\\s*[Ss]ao",

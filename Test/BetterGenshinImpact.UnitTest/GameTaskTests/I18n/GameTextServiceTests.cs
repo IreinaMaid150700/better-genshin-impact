@@ -77,7 +77,6 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
             ["vi"] =
             [
                 "Domain.SinglePlayerChallenge",
-                "Domain.RetryPrompt",
                 "Domain.LimitedTimeFullyOpen",
                 "Domain.LimitedTimeOpen",
                 "Domain.MatchingChallenge",
@@ -210,6 +209,8 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
         [InlineData("vi", GameTextKeys.Domain.AutoLeaving, "10s sau tự động thoát")]
         [InlineData("vi", GameTextKeys.Domain.LeyLineDisorder, "Địa Mạch Bất Thường - Ẩm Ướt", false)]
         [InlineData("vi", GameTextKeys.Domain.QuickSetup, "Lập Đội Nhanh")]
+        [InlineData("vi", GameTextKeys.Domain.RetryPrompt, "Vẫn tiếp tục khiêu chiến bí cảnh này chứ?")]
+        [InlineData("vi", GameTextKeys.Domain.RetryPrompt, "Vẫn tiếp tục khiêu chiến?")]
         [InlineData("vi", GameTextKeys.Domain.PetrifiedTree, "Cổ Thụ Hóa Thạch")]
         [InlineData("vi", GameTextKeys.Artifact.QuickSelect, "Chọn Nhanh")]
         [InlineData("vi", GameTextKeys.Artifact.Star1, "Thánh Di Vật 1 sao")]
