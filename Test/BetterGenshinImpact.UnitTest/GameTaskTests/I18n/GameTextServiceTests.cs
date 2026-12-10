@@ -1,6 +1,7 @@
 using BetterGenshinImpact.GameTask.I18n;
 using Newtonsoft.Json;
 using System.Reflection;
+using System.Text;
 
 namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
 {
@@ -72,7 +73,41 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
                 "SereniteaPot.Trust",
                 "SereniteaPot.RealmDepot",
             ],
+            // 尚未在越南语客户端中核实用词的条目，核实前宁缺毋滥
+            ["vi"] =
+            [
+                "Domain.SinglePlayerChallenge",
+                "Domain.RetryPrompt",
+                "Domain.LimitedTimeFullyOpen",
+                "Domain.LimitedTimeOpen",
+                "Domain.MatchingChallenge",
+                "Artifact.Affix.CRITDMG",
+                "Artifact.Affix.PhysicalDMGBonus",
+                "Artifact.Affix.PyroDMGBonus",
+                "Artifact.Affix.HydroDMGBonus",
+                "Artifact.Affix.DendroDMGBonus",
+                "Artifact.Affix.ElectroDMGBonus",
+                "Artifact.Affix.AnemoDMGBonus",
+                "Artifact.Affix.CryoDMGBonus",
+                "Artifact.Affix.GeoDMGBonus",
+                "Crafting.Craft",
+                "SereniteaPot.Trust",
+                "SereniteaPot.Tubby",
+                "SereniteaPot.TubbyTitle",
+            ],
         };
+
+        /// <summary>
+        /// 调用方先去掉 OCR 结果中的所有空格，再判断是否包含的条目，因此值里不能有空格
+        /// </summary>
+        private static readonly string[] SpaceStrippedKeys =
+        [
+            GameTextKeys.Domain.SinglePlayerChallenge,
+            GameTextKeys.Domain.StartChallenge,
+            GameTextKeys.Rewards.DailyClaimed,
+            GameTextKeys.Rewards.DailyCommissionRewards,
+            GameTextKeys.Fishing.Bite,
+        ];
 
         private static GameTextService CreateSut() => new(Directory, new FakeLogger());
 
@@ -128,6 +163,75 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
             var missing = AllKeys().Where(k => !sut.TryGet(k, language, out _)).Order().ToArray();
             var expected = KnownMissingKeys.GetValueOrDefault(language, []).Order().ToArray();
             Assert.Equal(expected, missing);
+        }
+
+        /// <summary>
+        /// OCR 模型只输出预组合字符，分解形式的声调符号永远匹配不上
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(Languages))]
+        public void Values_ShouldBeNormalizedToFormC(string language)
+        {
+            var sut = CreateSut();
+            var notNormalized = AllKeys().Where(k => sut.TryGet(k, language, out var value) && !value.IsNormalized(NormalizationForm.FormC));
+            Assert.Empty(notNormalized);
+        }
+
+        [Theory]
+        [MemberData(nameof(Languages))]
+        public void SpaceStrippedValues_ShouldNotContainWhiteSpace(string language)
+        {
+            var sut = CreateSut();
+            var withSpace = SpaceStrippedKeys.Where(k => sut.TryGet(k, language, out var value) && value.Any(char.IsWhiteSpace));
+            Assert.Empty(withSpace);
+        }
+
+        /// <summary>
+        /// 调用方按正则匹配的条目，样本取自越南语客户端的文本表。识别模型偶尔会丢掉空格，因此丢掉后也要匹配
+        /// </summary>
+        [Theory]
+        [InlineData("vi", GameTextKeys.Common.Commissions, "Ủy Thác")]
+        [InlineData("vi", GameTextKeys.Common.Skip, "Bỏ Qua")]
+        [InlineData("vi", GameTextKeys.Common.ClickAnywhereToClose, "Nhấn vào vị trí bất kỳ để đóng", false)]
+        [InlineData("vi", GameTextKeys.Common.Use, "Dùng")]
+        [InlineData("vi", GameTextKeys.Common.Use, "Sử Dụng")]
+        [InlineData("vi", GameTextKeys.Common.Use, "Sử dụng")]
+        [InlineData("vi", GameTextKeys.Common.Cancel, "Hủy")]
+        [InlineData("vi", GameTextKeys.Common.Cancel, "Huỷ")]
+        [InlineData("vi", GameTextKeys.Resin.Original, "Dùng 40 Nhựa Nguyên Chất")]
+        [InlineData("vi", GameTextKeys.Resin.Condensed, "Nhựa Cô Đặc")]
+        [InlineData("vi", GameTextKeys.Resin.Transient, "Nhựa Khoảnh Khắc")]
+        [InlineData("vi", GameTextKeys.Resin.Fragile, "Nhựa Dễ Vỡ")]
+        [InlineData("vi", GameTextKeys.Resin.ReplenishOriginal, "Bổ Sung Nhựa Nguyên Chất")]
+        [InlineData("vi", GameTextKeys.Resin.Insufficient, "Nhựa Nguyên Chất không đủ")]
+        [InlineData("vi", GameTextKeys.Domain.ChallengeCompleted, "Hoàn Thành Khiêu Chiến")]
+        [InlineData("vi", GameTextKeys.Domain.ChallengeCompleted, "Hoàn thành khiêu chiến")]
+        [InlineData("vi", GameTextKeys.Domain.ChallengeCompleted, "Khiêu Chiến Thành Công!")]
+        [InlineData("vi", GameTextKeys.Domain.AutoLeaving, "10s sau tự động thoát")]
+        [InlineData("vi", GameTextKeys.Domain.LeyLineDisorder, "Địa Mạch Bất Thường - Ẩm Ướt", false)]
+        [InlineData("vi", GameTextKeys.Domain.QuickSetup, "Lập Đội Nhanh")]
+        [InlineData("vi", GameTextKeys.Domain.PetrifiedTree, "Cổ Thụ Hóa Thạch")]
+        [InlineData("vi", GameTextKeys.Artifact.QuickSelect, "Chọn Nhanh")]
+        [InlineData("vi", GameTextKeys.Artifact.Star1, "Thánh Di Vật 1 sao")]
+        [InlineData("vi", GameTextKeys.Artifact.Star2, "Thánh Di Vật 2 sao")]
+        [InlineData("vi", GameTextKeys.Artifact.Star3, "Thánh Di Vật 3 sao")]
+        [InlineData("vi", GameTextKeys.Artifact.Star4, "Thánh Di Vật 4 sao")]
+        [InlineData("vi", GameTextKeys.Fishing.Fish, "Câu Cá")]
+        [InlineData("vi", GameTextKeys.Fishing.Fish, "Câu cá")]
+        [InlineData("vi", GameTextKeys.BattlePass.OneClick, "Nhận Nhanh")]
+        [InlineData("vi", GameTextKeys.BattlePass.OneClick, "Nhận Hết")]
+        [InlineData("vi", GameTextKeys.BattlePass.Claim, "Nhận")]
+        [InlineData("vi", GameTextKeys.Guild.Katheryne, "Katheryne")]
+        [InlineData("vi", GameTextKeys.SereniteaPot.Ayuan, "Tubby")]
+        public void RegexValues_ShouldMatchClientText(string language, string key, string clientText, bool matchWithoutSpaces = true)
+        {
+            Assert.True(CreateSut().TryGet(key, language, out var pattern));
+
+            Assert.Matches(pattern, clientText);
+            if (matchWithoutSpaces)
+            {
+                Assert.Matches(pattern, clientText.Replace(" ", ""));
+            }
         }
 
         public static IEnumerable<object[]> Languages() => GameTextService.SupportedLanguages.Select(l => new object[] { l });
