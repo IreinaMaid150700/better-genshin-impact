@@ -39,6 +39,7 @@
             <converters:ShadowOpacityConverter x:Key="ShadowOpacityConverter" />
             <converters:EnabledColorBrushConverter x:Key="EnabledColorBrushConverter" />
             <converters:OverlayScaledSizeConverter x:Key="OverlayScaledSizeConverter" />
+            <converters:OverlayFontFamilyConverter x:Key="OverlayFontFamilyConverter" />
             <converters:DoubleToGridLengthConverter x:Key="DoubleToGridLengthConverter" />
             <sys:Double x:Key="FpsBaseFontSize">16</sys:Double>
             <sys:Double x:Key="MapPointPickerHeightRatio">0.62</sys:Double>
@@ -231,9 +232,14 @@
                                             <Setter Property="Margin" Value="0,0,8,0" />
                                         </Style>
                                     </StackPanel.Resources>
-                                    <TextBlock FontFamily="{StaticResource FgiIconFontFamily}"
-                                               Opacity="{Binding DataContext.Config.MaskWindowConfig.TextOpacity, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    <TextBlock Opacity="{Binding DataContext.Config.MaskWindowConfig.TextOpacity, RelativeSource={RelativeSource AncestorType=Window}}"
                                                Text="{Binding LocalizedName}">
+                                        <TextBlock.FontFamily>
+                                            <MultiBinding Converter="{StaticResource OverlayFontFamilyConverter}">
+                                                <Binding Source="{StaticResource FgiIconFontFamily}" />
+                                                <Binding Path="Language" Source="{x:Static i18n:I18nService.Instance}" />
+                                            </MultiBinding>
+                                        </TextBlock.FontFamily>
                                         <TextBlock.FontSize>
                                             <MultiBinding Converter="{StaticResource OverlayScaledSizeConverter}">
                                                 <Binding Path="DataContext.Config.MaskWindowConfig.StatusFontSize" RelativeSource="{RelativeSource AncestorType=Window}" />
@@ -316,11 +322,16 @@
                                  Padding="0,5,0,0"
                                  Background="{Binding Config.MaskWindowConfig.LogPanelBackgroundColor, Converter={StaticResource ColorStringToBrushConverter}}"
                                  BorderThickness="0"
-                                 FontFamily="{Binding Config.MaskWindowConfig.LogFontFamily}"
                                  Foreground="{Binding Config.MaskWindowConfig.LogTextColor, Converter={StaticResource ColorStringToBrushConverter}, ConverterParameter=LightGray}"
                                  IsHitTestVisible="False"
                                  VerticalScrollBarVisibility="Hidden"
                                  Opacity="{Binding Config.MaskWindowConfig.TextOpacity}">
+                        <RichTextBox.FontFamily>
+                            <MultiBinding Converter="{StaticResource OverlayFontFamilyConverter}">
+                                <Binding Path="Config.MaskWindowConfig.LogFontFamily" />
+                                <Binding Path="Language" Source="{x:Static i18n:I18nService.Instance}" />
+                            </MultiBinding>
+                        </RichTextBox.FontFamily>
                         <RichTextBox.FontSize>
                             <MultiBinding Converter="{StaticResource OverlayScaledSizeConverter}">
                                 <Binding Path="Config.MaskWindowConfig.LogFontSize" />
