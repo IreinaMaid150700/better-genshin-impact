@@ -61,7 +61,7 @@ public class AutoArtifactSalvageTask : ISoloTask
 
     private readonly bool returnToMainUi = true;
 
-    private readonly NumberFormatInfo numberFormat;
+    private readonly CultureInfo? cultureInfo;
 
     private readonly FrozenDictionary<ArtifactAffixType, string> artifactAffixStrDic;
 
@@ -73,7 +73,7 @@ public class AutoArtifactSalvageTask : ISoloTask
         this.maxNumToCheck = param.MaxNumToCheck;
         this.recognitionFailurePolicy = param.RecognitionFailurePolicy;
         this.logger = logger ?? App.GetLogger<AutoArtifactSalvageTask>();
-        this.numberFormat = GameNumberFormat.Get(param.GameCultureInfo);
+        this.cultureInfo = param.GameCultureInfo;
         var gameText = GameTextService.Instance;
         var language = param.GameCultureInfo.Name;
         quickSelectLocalizedString = gameText.Get(GameTextKeys.Artifact.QuickSelect, language);
@@ -630,7 +630,7 @@ public class AutoArtifactSalvageTask : ISoloTask
                 return null;
             }
         }).Where(l => l != null).Cast<string>().SingleOrDefault() ?? throw new Exception($"未找到主词条数值对应的行：\n{mainAffixText}");
-        if (!float.TryParse(mainAffixValueLine, NumberStyles.Any, numberFormat, out float value))
+        if (!float.TryParse(mainAffixValueLine, NumberStyles.Any, this.cultureInfo, out float value))
         {
             throw new Exception($"未识别的主词条数值：{mainAffixValueLine}");
         }
@@ -704,7 +704,7 @@ public class AutoArtifactSalvageTask : ISoloTask
                 throw new Exception($"未识别的副词条：{match.Groups[1].Value}");
             }
 
-            if (!float.TryParse(match.Groups[2].Value.Replace("。", "."), NumberStyles.Any, numberFormat, out float affixValue))
+            if (!float.TryParse(match.Groups[2].Value.Replace("。", "."), NumberStyles.Any, cultureInfo, out float affixValue))
             {
                 throw new Exception($"未识别的副词条数值：{match.Groups[2].Value}");
             }

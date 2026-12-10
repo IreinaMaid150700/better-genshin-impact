@@ -226,14 +226,14 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.AutoArtifactSalvageTests
         }
 
         /// <summary>
-        /// 测试词条数值按游戏客户端的写法解析。越南语客户端用点号作小数点，而 .NET 的 vi 区域把点号当作千位分隔符
+        /// 测试词条的小数按游戏客户端的写法解析：法语、越南语客户端用逗号作小数点
         /// </summary>
         [Theory]
         [InlineData("zh-Hans", "46.6%", "5.8%")]
         [InlineData("zh-Hant", "46.6%", "5.8%")]
         [InlineData("en", "46.6%", "5.8%")]
         [InlineData("fr", "46,6%", "5,8%")]
-        [InlineData("vi", "46.6%", "5.8%")]
+        [InlineData("vi", "46,6%", "5,8%")]
         public void GetArtifactStat_DecimalValues_ShouldFollowGameLanguage(string language, string mainValue, string minorValue)
         {
             //
@@ -256,6 +256,29 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.AutoArtifactSalvageTests
             ArtifactAffix minorAffix = Assert.Single(result.MinorAffixes);
             Assert.Equal(ArtifactAffixType.DEFPercent, minorAffix.Type);
             Assert.Equal(5.8f, minorAffix.Value);
+        }
+
+        /// <summary>
+        /// 测试词条的千位分隔符按游戏客户端的写法解析：越南语客户端用点号，4.780 是四千七百八十
+        /// </summary>
+        [Theory]
+        [InlineData("zh-Hans", "4,780")]
+        [InlineData("en", "4,780")]
+        [InlineData("vi", "4.780")]
+        public void GetArtifactStat_ThousandsValues_ShouldFollowGameLanguage(string language, string mainValue)
+        {
+            //
+            string hp = GameTextService.Instance.Get(GameTextKeys.Artifact.Affix.HP, language);
+            var ocrService = new FakeOcrService(["name"], ["type"], [hp, mainValue], ["+20"]);
+            using Mat mat = new Mat(600, 400, MatType.CV_8UC3, Scalar.Black);
+
+            //
+            AutoArtifactSalvageTask sut = new AutoArtifactSalvageTask(new AutoArtifactSalvageTaskParam(5, null, null, null, null, new CultureInfo(language)), new FakeLogger());
+            ArtifactStat result = sut.GetArtifactStat(mat, ocrService, out string _);
+
+            //
+            Assert.Equal(ArtifactAffixType.HP, result.MainAffix.Type);
+            Assert.Equal(4780f, result.MainAffix.Value);
         }
 
         /// <summary>
