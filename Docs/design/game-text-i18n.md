@@ -258,6 +258,8 @@ string revival = GameTextService.Instance.Get(GameTextKeys.Common.Revive);
 
 中文业务值本身（传送点数据、用户配置）不在本次改动范围内。映射表找不到时把原值直接当作匹配文本使用，与现状一致，不记录日志（例如 `TpTask` 中层岩巨渊、渊下宫等子地图名称本来就没有游戏文本）。
 
+后来加入的 `DialogueOptionKeywords`（自动剧情的对话选项关键词，来自 `Assets/Config/Skip/*.json`）沿用同样的做法，有两点不同：中文关键词与译文**同时**参与匹配，用户可以在这些文件里直接写其他语言的关键词；译文只是关键词的一部分时不使用（例如中文客户端的 `每日` 与关键词 `每日委托`），避免放宽原有匹配。
+
 ### 3.6 游戏语言下拉框（GameLanguageDict）
 
 - `CommonSettingsPageViewModel` 新增 `GameLanguageDict`，数据来自 `GameTextService.SupportedLanguages`；`CommonSettingsPage.xaml` 中游戏语言下拉框的 `ItemsSource` 改为绑定它。UI 语言继续使用 `LanguageDict`。

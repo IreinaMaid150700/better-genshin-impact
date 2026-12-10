@@ -10,6 +10,7 @@ using BetterGenshinImpact.GameTask.AutoSkip.Assets;
 using BetterGenshinImpact.GameTask.AutoSkip.Model;
 using BetterGenshinImpact.GameTask.Common;
 using BetterGenshinImpact.GameTask.Common.Element.Assets;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.Area;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Service;
@@ -80,18 +81,28 @@ public partial class AutoSkipTrigger : ITaskTrigger
     /// <summary>
     /// 不自动点击的选项，优先级低于橙色文字点击
     /// </summary>
-    private List<string> _defaultPauseList = [];
+    private DialogueOptionKeywords _defaultPauseKeywords = DialogueOptionKeywords.Empty;
 
     /// <summary>
     /// 不自动点击的选项
     /// </summary>
-    private List<string> _pauseList = [];
+    private DialogueOptionKeywords _pauseKeywords = DialogueOptionKeywords.Empty;
 
     /// <summary>
     /// 优先自动点击的选项
     /// </summary>
-    private List<string> _selectList = [];
-    
+    private DialogueOptionKeywords _selectKeywords = DialogueOptionKeywords.Empty;
+
+    /// <summary>
+    /// 领取每日委托奖励的选项
+    /// </summary>
+    private DialogueOptionKeywords _dailyCommissionKeywords = DialogueOptionKeywords.Empty;
+
+    /// <summary>
+    /// 探索派遣的选项
+    /// </summary>
+    private DialogueOptionKeywords _expeditionKeywords = DialogueOptionKeywords.Empty;
+
     private static RecognitionObject GetRecognitionObject(string objectName, ImageRegion region)
     {
         return RecognitionAssets.Get("AutoSkip", objectName, region.Width, region.Height);
@@ -135,9 +146,11 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _pendingBringToFront = false;
         ResetPageCloseRecognition();
 
-        _defaultPauseList = [];
-        _pauseList = [];
-        _selectList = [];
+        _dailyCommissionKeywords = CreateKeywords(["每日", "委托"]);
+        _expeditionKeywords = CreateKeywords(["探索", "派遣"]);
+        _defaultPauseKeywords = DialogueOptionKeywords.Empty;
+        _pauseKeywords = DialogueOptionKeywords.Empty;
+        _selectKeywords = DialogueOptionKeywords.Empty;
         if (customConfig == null && !_isDefaultCustomConfiguration)
         {
             InitKeyword();
@@ -150,6 +163,14 @@ public partial class AutoSkipTrigger : ITaskTrigger
         ResetPageCloseRecognition();
     }
 
+    /// <summary>
+    /// 按当前游戏语言创建关键词
+    /// </summary>
+    private static DialogueOptionKeywords CreateKeywords(IEnumerable<string> keywords)
+    {
+        return new DialogueOptionKeywords(keywords, GameTextService.Instance, GameTextService.CurrentLanguage);
+    }
+
     private void InitKeyword()
     {
         try
@@ -157,7 +178,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
             var defaultPauseListJson = Global.ReadAllTextIfExist(@"Assets\Config\Skip\default_pause_options.json");
             if (!string.IsNullOrEmpty(defaultPauseListJson))
             {
-                _defaultPauseList = JsonSerializer.Deserialize<List<string>>(defaultPauseListJson, ConfigService.JsonOptions) ?? [];
+                _defaultPauseKeywords = CreateKeywords(JsonSerializer.Deserialize<List<string>>(defaultPauseListJson, ConfigService.JsonOptions) ?? []);
             }
         }
         catch (Exception e)
@@ -172,7 +193,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
             var pauseListJson = Global.ReadAllTextIfExist(@"Assets\Config\Skip\pause_options.json");
             if (!string.IsNullOrEmpty(pauseListJson))
             {
-                _pauseList = JsonSerializer.Deserialize<List<string>>(pauseListJson, ConfigService.JsonOptions) ?? [];
+                _pauseKeywords = CreateKeywords(JsonSerializer.Deserialize<List<string>>(pauseListJson, ConfigService.JsonOptions) ?? []);
             }
         }
         catch (Exception e)
@@ -186,7 +207,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
             var selectListJson = Global.ReadAllTextIfExist(@"Assets\Config\Skip\select_options.json");
             if (!string.IsNullOrEmpty(selectListJson))
             {
-                _selectList = JsonSerializer.Deserialize<List<string>>(selectListJson, ConfigService.JsonOptions) ?? [];
+                _selectKeywords = CreateKeywords(JsonSerializer.Deserialize<List<string>>(selectListJson, ConfigService.JsonOptions) ?? []);
             }
         }
         catch (Exception e)
@@ -756,7 +777,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
                     foreach (var item in rs)
                     {
                         // 选择关键词
-                        if (_selectList.Any(s => item.Text.Contains(s)))
+                        if (_selectKeywords.IsMatch(item.Text))
                         {
                             if (!ClickOcrRegion(item))
                             {
@@ -767,7 +788,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
                         }
 
                         // 不选择关键词
-                        if (_pauseList.Any(s => item.Text.Contains(s)))
+                        if (_pauseKeywords.IsMatch(item.Text))
                         {
                             return true;
                         }
@@ -779,7 +800,10 @@ public partial class AutoSkipTrigger : ITaskTrigger
                         var textMat = item.ToImageRegion().SrcMat;
                         if (IsOrangeOption(textMat))
                         {
-                            if (_config.AutoGetDailyRewardsEnabled && (item.Text.Contains("每日") || item.Text.Contains("委托")))
+                            var rowText = GetRowText(rs, item);
+                            var isDailyCommission = _dailyCommissionKeywords.IsMatch(rowText);
+                            var isExpedition = _expeditionKeywords.IsMatch(rowText);
+                            if (_config.AutoGetDailyRewardsEnabled && isDailyCommission)
                             {
                                 if (!ClickOcrRegion(item, "每日委托"))
                                 {
@@ -798,7 +822,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
                                 
                                 _prevGetDailyRewardsTime = DateTime.Now; // 记录领取时间
                             }
-                            else if (_config.AutoReExploreEnabled && (item.Text.Contains("探索") || item.Text.Contains("派遣")))
+                            else if (_config.AutoReExploreEnabled && isExpedition)
                             {
                                 if (!ClickOcrRegion(item, "探索派遣"))
                                 {
@@ -808,10 +832,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
                                 Thread.Sleep(800); // 等待探索派遣界面打开
                                 new OneKeyExpeditionTask().Run();
                             }
-                            else if (!item.Text.Contains("每日")
-                                && !item.Text.Contains("委托")
-                                && !item.Text.Contains("探索")
-                                && !item.Text.Contains("派遣"))
+                            else if (!isDailyCommission && !isExpedition)
                             {
                                 if (!ClickOcrRegion(item))
                                 {
@@ -827,7 +848,7 @@ public partial class AutoSkipTrigger : ITaskTrigger
                     foreach (var item in rs)
                     {
                         // 不选择关键词
-                        if (_defaultPauseList.Any(s => item.Text.Contains(s)))
+                        if (_defaultPauseKeywords.IsMatch(item.Text))
                         {
                             return true;
                         }
@@ -886,6 +907,18 @@ public partial class AutoSkipTrigger : ITaskTrigger
         return false;
     }
 
+    /// <summary>
+    /// 选项所在行的完整文本。OCR 有时会把一个选项拆成左右两段，只看其中一段会认不出是哪个选项
+    /// </summary>
+    internal static string GetRowText(IEnumerable<Region> options, Region option)
+    {
+        var centerY = option.Y + option.Height / 2;
+        return string.Concat(options
+            .Where(o => Math.Abs(o.Y + o.Height / 2 - centerY) <= option.Height / 2)
+            .OrderBy(o => o.X)
+            .Select(o => o.Text));
+    }
+
     private bool ClickOcrRegion(Region region, string optionType = "")
     {
         if (string.IsNullOrEmpty(optionType))
@@ -906,7 +939,8 @@ public partial class AutoSkipTrigger : ITaskTrigger
             region.Click();
         }
 
-        AutoSkipLog(region.Text);
+        // 每日委托、探索派遣等特殊选项始终记录日志
+        AutoSkipLog(region.Text, alwaysLog: !string.IsNullOrEmpty(optionType));
         return true;
     }
 
@@ -1063,9 +1097,9 @@ public partial class AutoSkipTrigger : ITaskTrigger
         _prevClickTime = DateTime.Now;
     }
 
-    private void AutoSkipLog(string text)
+    private void AutoSkipLog(string text, bool alwaysLog = false)
     {
-        if (text.Contains("每日委托") || text.Contains("探索派遣"))
+        if (alwaysLog)
         {
             _logger.LogInformation("自动剧情：{Text}", text);
         }
