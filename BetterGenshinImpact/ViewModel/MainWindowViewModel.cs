@@ -2,6 +2,7 @@ using BetterGenshinImpact.Service.I18n;
 using BetterGenshinImpact.Core.Config;
 using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.OCR;
+using BetterGenshinImpact.Core.Recognition.OCR.Paddle;
 using BetterGenshinImpact.Core.Recognition.ONNX;
 using BetterGenshinImpact.Core.Script;
 using BetterGenshinImpact.GameTask;
@@ -25,6 +26,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -422,9 +424,10 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
         {
             ModifyFolderSecurity();
 
-            // alpha 版本用户每次升级后默认切换到 V6 OCR 模型
+            // alpha 版本用户每次升级后默认切换到 V6 OCR 模型；有专用模型的游戏语言除外，V6 不认识这些语言的文字
             if (Global.Version.Contains("alpha", StringComparison.OrdinalIgnoreCase)
-                && Config.OtherConfig.OcrConfig.PaddleOcrModelConfig != PaddleOcrModelConfig.V6)
+                && Config.OtherConfig.OcrConfig.PaddleOcrModelConfig != PaddleOcrModelConfig.V6
+                && !PaddleOcrModelSelector.HasDedicatedModel(new CultureInfo(Config.OtherConfig.GameCultureInfoName)))
             {
                 Config.OtherConfig.OcrConfig.PaddleOcrModelConfig = PaddleOcrModelConfig.V6;
             }

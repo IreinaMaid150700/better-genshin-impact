@@ -38,6 +38,9 @@ Docs/tmp/*
 node_modules/
 github_actions_cache/
 
+# User-supplied OCR models (large, copied in locally)
+BetterGenshinImpact/User/OcrModel/
+
 *.zip
 
 # Rider

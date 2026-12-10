@@ -105,36 +105,32 @@ public class OcrFactory : IDisposable
     private PaddleOcrService CreatePaddleOcrInstance()
     {
         _activeModelType = ResolveModelType();
+        LogModelChoice(_activeModelType);
         return new PaddleOcrService(App.ServiceProvider.GetRequiredService<BgiOnnxFactory>(), _activeModelType);
     }
 
     private PaddleOcrService.PaddleOcrModelType ResolveModelType()
     {
-        return _config.PaddleOcrModelConfig switch
+        return PaddleOcrModelSelector.Select(_config.PaddleOcrModelConfig, GetCultureInfo(),
+            model => model.MissingRecognitionFiles().Count == 0);
+    }
+
+    /// <summary>
+    /// 只在创建 OCR 服务时调用，避免每次读取 <see cref="ActiveModelType"/> 都写日志
+    /// </summary>
+    private void LogModelChoice(PaddleOcrService.PaddleOcrModelType selected)
+    {
+        _logger.LogDebug("OCR 使用模型 {Detection} 和 {Recognition}",
+            selected.DetectionModel.Name, selected.RecognitionModel.Name);
+
+        // 假设文件齐全时会选中的模型，与实际选中的不同说明它缺文件
+        var preferred = PaddleOcrModelSelector.Select(_config.PaddleOcrModelConfig, GetCultureInfo(), _ => true);
+        if (preferred != selected)
         {
-            PaddleOcrModelConfig.V4Auto =>
-                PaddleOcrService.PaddleOcrModelType.FromCultureInfoV4(GetCultureInfo()) ??
-                    PaddleOcrService.PaddleOcrModelType.V4,
-            PaddleOcrModelConfig.V5Auto =>
-                PaddleOcrService.PaddleOcrModelType.FromCultureInfo(GetCultureInfo()) ??
-                    PaddleOcrService.PaddleOcrModelType.V5,
-            PaddleOcrModelConfig.V5 =>
-                PaddleOcrService.PaddleOcrModelType.V5,
-            PaddleOcrModelConfig.V6 =>
-                PaddleOcrService.PaddleOcrModelType.V6,
-            PaddleOcrModelConfig.V4 =>
-                PaddleOcrService.PaddleOcrModelType.V4,
-            PaddleOcrModelConfig.V4En =>
-                PaddleOcrService.PaddleOcrModelType.V4En,
-            PaddleOcrModelConfig.V5Korean =>
-                PaddleOcrService.PaddleOcrModelType.V5Korean,
-            PaddleOcrModelConfig.V5Latin =>
-                PaddleOcrService.PaddleOcrModelType.V5Latin,
-            PaddleOcrModelConfig.V5Eslav =>
-                PaddleOcrService.PaddleOcrModelType.V5Eslav,
-            _ => throw new ArgumentOutOfRangeException(nameof(_config.PaddleOcrModelConfig),
-                _config.PaddleOcrModelConfig, "不支持的 Paddle OCR 模型配置")
-        };
+            _logger.LogWarning("OCR 模型 {Preferred} 缺少文件，已改用 {Selected}。请放入以下文件后重启软件：{Files}",
+                preferred.RecognitionModel.Name, selected.RecognitionModel.Name,
+                string.Join("、", preferred.MissingRecognitionFiles()));
+        }
     }
 
     public Task Unload()

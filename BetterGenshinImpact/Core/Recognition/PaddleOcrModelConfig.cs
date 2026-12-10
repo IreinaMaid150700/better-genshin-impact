@@ -11,4 +11,7 @@ public enum PaddleOcrModelConfig
     V5Eslav = 5,
     V5Korean = 6,
     V6 = 8,
+
+    // 本 fork 追加的取值从 100 开始，避免与上游将来新增的值冲突（配置中按数字保存）
+    V6Vietnamese = 100,
 }

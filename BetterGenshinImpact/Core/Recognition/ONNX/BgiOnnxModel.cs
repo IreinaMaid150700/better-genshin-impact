@@ -151,6 +151,12 @@ public class BgiOnnxModel
     public static readonly BgiOnnxModel PaddleOcrRecV5Korean =
         Register("PpOcrRecV5Korean", @"Assets\Model\PaddleOCR\Rec\V5\korean_PP-OCRv5_mobile_rec_infer\slim.onnx");
 
+    /// <summary>
+    /// 越南语 识别模型（基于 paddleOCR V6 微调），不随程序发布，由用户自行放入 User 目录
+    /// </summary>
+    public static readonly BgiOnnxModel PaddleOcrRecV6Vietnamese =
+        Register("PpOcrRecV6Vietnamese", @"User\OcrModel\vi\slim.onnx");
+
     #endregion
 
     public BgiOnnxModel(string name, string modelRelativePath, string cacheRelativePath)
