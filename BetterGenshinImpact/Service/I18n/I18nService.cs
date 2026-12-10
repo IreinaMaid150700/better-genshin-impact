@@ -40,9 +40,15 @@ public sealed class I18nService : INotifyPropertyChanged
     /// </summary>
     public long Revision => _revision;
 
+    /// <summary>
+    /// 当前界面语言
+    /// </summary>
+    public string Language { get; private set; } = DefaultLanguage;
+
     public void ChangeLanguage(string? language)
     {
         language = string.IsNullOrWhiteSpace(language) ? DefaultLanguage : language;
+        Language = language;
         _useTraditionalChinese = string.Equals(language, TraditionalLanguage, StringComparison.OrdinalIgnoreCase);
         _translations = _useTraditionalChinese
             ? new Dictionary<string, string>()
@@ -60,6 +66,7 @@ public sealed class I18nService : INotifyPropertyChanged
         }
 
         _revision++;
+        OnPropertyChanged(nameof(Language));
         OnPropertyChanged(nameof(Revision));
     }
 
