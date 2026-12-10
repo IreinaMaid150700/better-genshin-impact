@@ -18,7 +18,6 @@ using BetterGenshinImpact.Service.ChildSession;
 using BetterGenshinImpact.Service.Instance;
 using BetterGenshinImpact.Service.Interface;
 using BetterGenshinImpact.View;
-using BetterGenshinImpact.View.Controls.Markdown;
 using BetterGenshinImpact.View.Controls.Webview;
 using BetterGenshinImpact.View.Pages.View;
 using BetterGenshinImpact.View.Windows;
@@ -78,9 +77,11 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     public bool IsTriggerButtonChecked => TaskDispatcherEnabled || IsRuntimeStarting;
 
     /// <summary>
-    /// 「云原神网页版」卡片只在 Primary 显示
+    /// 「云原神网页版」卡片只在 Debug 构建且已附加调试器的 Primary 显示
     /// </summary>
-    public bool IsCloudWebEntryVisible => InstanceBootstrap.Current.Context.IsRoot;
+    public bool IsCloudWebEntryVisible => RuntimeHelper.IsDebug
+                                         && RuntimeHelper.IsDebuggerAttached
+                                         && InstanceBootstrap.Current.Context.IsRoot;
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(StartTriggerCommand))]
     private bool _startButtonEnabled = true;
@@ -102,7 +103,8 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     private readonly IBannerImageService _bannerImageService;
     private CancellationTokenSource? _bannerDownloadCancellationTokenSource;
 
-    [ObservableProperty] private InferenceDeviceType[] _inferenceDeviceTypes = Enum.GetValues<InferenceDeviceType>();
+    [ObservableProperty] private InferenceDeviceType[] _inferenceDeviceTypes = InferenceDeviceTypeExtensions.Selectable.ToArray();
+
 
     [ObservableProperty] private ImageSource _bannerImageSource;
 
@@ -113,6 +115,8 @@ public partial class HomePageViewModel : ViewModel, IDisposable
     private readonly ChildSessionService _childSessionService;
     private readonly WebViewInstanceStore _webViewInstanceStore;
     private readonly WebViewInstanceLauncher _webViewInstanceLauncher;
+    private readonly InferenceRuntimeService _inferenceRuntime;
+    private readonly HardwareAccelerationViewModelFactory _hardwareAccelerationFactory;
 
     public HomePageViewModel(
         IConfigService configService,
@@ -123,8 +127,12 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         WebViewInstanceStore webViewInstanceStore,
         WebViewInstanceLauncher webViewInstanceLauncher,
         IMaskWindowHost maskWindowHost,
-        CustomHtmlMaskService customHtmlMaskService)
+        CustomHtmlMaskService customHtmlMaskService,
+        InferenceRuntimeService inferenceRuntime,
+        HardwareAccelerationViewModelFactory hardwareAccelerationFactory)
     {
+        _inferenceRuntime = inferenceRuntime;
+        _hardwareAccelerationFactory = hardwareAccelerationFactory;
         _gameRuntimeService = gameRuntimeService;
         _win32RuntimeProvider = win32RuntimeProvider;
         _maskWindowHost = maskWindowHost;
@@ -137,12 +145,14 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         _childSessionService = childSessionService;
         _bannerImageService = bannerImageService;
         Config = configService.Get();
+        RefreshGenshinStartArgsSummary();
         // 本地原神的安装目录与网页版无关，网页版实例不去读注册表，也不写共享配置
         if (!InstanceBootstrap.Current.Context.IsWebView)
         {
             ReadGameInstallPath();
         }
 
+        _inferenceRuntime.SettingsChanged += OnInferenceSettingsChanged;
         InitializeBannerImage();
 
 
@@ -160,7 +170,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
             // DirectML 是在 Windows 10 版本 1903 和 Windows SDK 的相应版本中引入的。
             // https://learn.microsoft.com/zh-cn/windows/ai/directml/dml
             _inferenceDeviceTypes = _inferenceDeviceTypes
-                .Where(x => x != InferenceDeviceType.GpuDirectMl)
+                .Where(x => x != InferenceDeviceType.DirectML)
                 .ToArray();
         }
 
@@ -245,6 +255,7 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         }
 
         _disposed = true;
+        _inferenceRuntime.SettingsChanged -= OnInferenceSettingsChanged;
         OnClosed();
         _gameRuntimeService.Started -= OnRuntimeStarted;
         _gameRuntimeService.Stopped -= OnRuntimeStopped;
@@ -552,6 +563,28 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         // Cv2.ImWrite(@"E:\HuiTask\更好的原神\自动剧情\自动邀约\x1.png", src2);
     }
 
+    /// <summary>
+    /// 首页展示的启动参数摘要
+    /// </summary>
+    [ObservableProperty]
+    private string _genshinStartArgsSummary = string.Empty;
+
+    private void RefreshGenshinStartArgsSummary()
+    {
+        GenshinStartArgsSummary = GenshinStartArgsViewModel.GetSummary(Config.GenshinStartConfig.GenshinStartArgs);
+    }
+
+    [RelayCommand]
+    private void OpenGenshinStartArgsWindow()
+    {
+        var window = new GenshinStartArgsWindow(new GenshinStartArgsViewModel(Config.GenshinStartConfig))
+        {
+            Owner = Application.Current.MainWindow
+        };
+        window.ShowDialog();
+        RefreshGenshinStartArgsSummary();
+    }
+
     [RelayCommand]
     public void SelectInstallPath()
     {
@@ -597,99 +630,54 @@ public partial class HomePageViewModel : ViewModel, IDisposable
         }
     }
 
-    //[RelayCommand]
-    //private void OnOpenGameCommandLineDocument()
-    //{
-    //    string md = File.ReadAllText(Global.Absolute(@"Assets\Strings\gicli.md"), Encoding.UTF8);
-
-    //    md = WebUtility.HtmlEncode(md);
-    //    string md2html = File.ReadAllText(Global.Absolute(@"Assets\Strings\md2html.html"), Encoding.UTF8);
-    //    var html = md2html.Replace("{{content}}", md);
-
-    //    WebpageWindow win = new()
-    //    {
-    //        Title = "启动参数说明",
-    //        Width = 800,
-    //        Height = 600,
-    //        Owner = Application.Current.MainWindow,
-    //        WindowStartupLocation = WindowStartupLocation.CenterOwner
-    //    };
-
-    //    win.NavigateToHtml(html);
-    //    win.ShowDialog();
-    //}
-
-    [RelayCommand]
-    private void OnOpenGameCommandLineDocument()
-    {
-        // 创建 MarkdownView 来显示内容
-        var markdownView = new MarkdownView
-        {
-            FilePath = Global.Absolute(@"Assets\Strings\gicli.md"),
-            Background = Brushes.Transparent,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(12, 0, 12, 12),
-            LinkNavigationMode = MarkdownLinkNavigationMode.SystemDefault
-        };
-
-        // 创建两行的 Grid 容器
-        var grid = new System.Windows.Controls.Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // TitleBar 行
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // 内容行
-
-        // 创建 TitleBar
-        var titleBar = new Wpf.Ui.Controls.TitleBar
-        {
-            Title = I18nService.Instance.Translate("启动参数说明"),
-            Icon = new ImageIcon
-            {
-                Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(@"pack://application:,,,/Resources/Images/logo.png", UriKind.Absolute))
-            },
-        };
-        System.Windows.Controls.Grid.SetRow(titleBar, 0);
-        grid.Children.Add(titleBar);
-
-        // 将 MarkdownView 添加到第二行
-        System.Windows.Controls.Grid.SetRow(markdownView, 1);
-        grid.Children.Add(markdownView);
-
-        // 创建 FluentWindow 来显示内容
-        var dialogWindow = new FluentWindow
-        {
-            Content = grid,
-            Width = 800,
-            Height = 600,
-            Owner = Application.Current.MainWindow,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            SizeToContent = SizeToContent.Manual,
-            WindowBackdropType = WindowBackdropType.Mica,
-            ExtendsContentIntoTitleBar = true,
-        };
-        dialogWindow.SourceInitialized += (s, e) => WindowHelper.TryApplySystemBackdrop(dialogWindow);
-        dialogWindow.ShowDialog();
-    }
-
     [RelayCommand]
     public void OnOpenHardwareAccelerationSettings()
     {
+        var viewModel = _hardwareAccelerationFactory.Create();
         var dialogWindow = new FluentWindow
         {
-            Title = I18nService.Instance.Translate("硬件加速设置"),
-            Content = new HardwareAccelerationView(new HardwareAccelerationViewModel()),
-            Width = 800,
-            Height = 600,
-            MinWidth = 800,
-            MaxWidth = 800,
-            MinHeight = 600,
+            Title = I18nService.Instance.Translate("推理引擎设置"),
+            Content = new HardwareAccelerationView(viewModel),
+            // 引擎卡片一行两张（卡片 300 + 间距 12），额外留出一些横向空间，避免卡片内容显得拥挤。
+            Width = 1000,
+            Height = 800,
+            MinWidth = 760,
+            MinHeight = 650,
             Owner = Application.Current.MainWindow,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ExtendsContentIntoTitleBar = true,
             WindowBackdropType = WindowBackdropType.Auto,
         };
         dialogWindow.SourceInitialized += (s, e) => WindowHelper.TryApplySystemBackdrop(dialogWindow);
+        var closing = false;
+        dialogWindow.Closing += async (_, args) =>
+        {
+            if (!viewModel.IsBusy) return;
+            args.Cancel = true;
+            if (closing) return;
+            closing = true;
+            await viewModel.StopAsync();
+            dialogWindow.Close();
+        };
+        dialogWindow.Closed += (_, _) => viewModel.Dispose();
         var result = dialogWindow.ShowDialog();
     }
+
+    public string InferenceRuntimeStatusText
+    {
+        get
+        {
+            var text = _inferenceRuntime.IsReady ? _inferenceRuntime.Current.Description : "推理初始化中";
+            return _inferenceRuntime.HasPendingRestart
+                ? text + "（设置已保存，待重启验证）" : text;
+        }
+    }
+
+    private void OnInferenceSettingsChanged(object? sender, EventArgs e)
+        => UIDispatcherHelper.BeginInvoke(() =>
+        {
+            if (!_disposed) OnPropertyChanged(nameof(InferenceRuntimeStatusText));
+        });
 
     #region 背景图片管理
 
