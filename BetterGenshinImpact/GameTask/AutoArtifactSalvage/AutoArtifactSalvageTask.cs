@@ -564,10 +564,15 @@ public class AutoArtifactSalvageTask : ISoloTask
         //Cv2.ImShow("name", nameRoi);
         using Mat typeRoi = gray.SubMat(new Rect(0, (int)(src.Height * 0.106), src.Width, (int)(src.Height * 0.106)));
         #region 主词条预处理 去除背景干扰
-        using Mat mainAffixRoi = gray.SubMat(new Rect(0, (int)(src.Height * 0.22), (int)(src.Width * 0.55), (int)(src.Height * 0.30)));
-        using Mat mainAffixRoiBottomHat = mainAffixRoi.MorphologyEx(MorphTypes.TopHat, hatKernel);
-        using Mat mainAffixRoiThreshold = mainAffixRoiBottomHat.Threshold(30, 255, ThresholdTypes.Binary);
-        //Cv2.ImShow("mainAffix", mainAffixRoiThreshold);
+        string OcrMainAffix(double widthRatio)
+        {
+            using Mat mainAffixRoi = gray.SubMat(new Rect(0, (int)(src.Height * 0.22), (int)(src.Width * widthRatio), (int)(src.Height * 0.30)));
+            using Mat mainAffixRoiBottomHat = mainAffixRoi.MorphologyEx(MorphTypes.TopHat, hatKernel);
+            using Mat mainAffixRoiThreshold = mainAffixRoiBottomHat.Threshold(30, 255, ThresholdTypes.Binary);
+            //Cv2.ImShow("mainAffix", mainAffixRoiThreshold);
+            var mainAffixOcrResult = ocrService.OcrResult(mainAffixRoiThreshold);
+            return string.Join("\n", mainAffixOcrResult.Regions.Where(r => r.Score > 0.5).OrderBy(r => r.Rect.Center.Y).ThenBy(r => r.Rect.Center.X).Select(r => r.Text));
+        }
         #endregion
         #region 副词条预处理 还是不处理效果最好……
         using Mat levelAndMinorAffixRoi = gray.SubMat(new Rect(0, (int)(src.Height * 0.52), src.Width, (int)(src.Height * 0.48)));
@@ -580,8 +585,7 @@ public class AutoArtifactSalvageTask : ISoloTask
 
         var nameOcrResult = ocrService.OcrResult(nameRoi);
         var typeOcrResult = ocrService.OcrResult(typeRoi);
-        var mainAffixOcrResult = ocrService.OcrResult(mainAffixRoiThreshold);
-        string mainAffixText = string.Join("\n", mainAffixOcrResult.Regions.Where(r => r.Score > 0.5).OrderBy(r => r.Rect.Center.Y).ThenBy(r => r.Rect.Center.X).Select(r => r.Text));
+        string mainAffixText = OcrMainAffix(0.55);
         var mainAffixLines = mainAffixText.Split('\n');
         var levelAndMinorAffixOcrResult = ocrService.OcrResult(levelAndMinorAffixRoi);
         (string Text, Rect Rect)[] levelAndMinorAffixResult = levelAndMinorAffixOcrResult.Regions.Where(r => r.Score > 0.5)
@@ -602,7 +606,11 @@ public class AutoArtifactSalvageTask : ISoloTask
 
         #region 主词条
         var defaultMainAffix = this.artifactAffixStrDic.Select(kvp => kvp.Value).Distinct();
-        string mainAffixTypeLine = mainAffixLines.SingleOrDefault(l => defaultMainAffix.Contains(l)) ?? throw new Exception($"未找到主词条对应的行：\n{mainAffixText}");
+        string? FindMainAffixTypeLine(string[] lines) => lines.SingleOrDefault(l => defaultMainAffix.Contains(l));
+        // 名称较长时（如越南语）尾部会超出默认区域，此时扩大区域再识别一次名称；数值仍取自默认区域，避免受右侧圣遗物图案干扰
+        string mainAffixTypeLine = FindMainAffixTypeLine(mainAffixLines)
+                                   ?? FindMainAffixTypeLine(OcrMainAffix(0.68).Split('\n'))
+                                   ?? throw new Exception($"未找到主词条对应的行：\n{mainAffixText}");
         ArtifactAffixType mainAffixType = this.artifactAffixStrDic.First(kvp => kvp.Value == mainAffixTypeLine).Key;
         string mainAffixValueLine = mainAffixLines.Select(l =>
         {

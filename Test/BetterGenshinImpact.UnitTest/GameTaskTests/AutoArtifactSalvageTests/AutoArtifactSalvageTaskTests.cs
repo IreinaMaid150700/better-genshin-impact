@@ -282,14 +282,46 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.AutoArtifactSalvageTests
         }
 
         /// <summary>
+        /// 测试主词条名称超出默认识别区域、尾部被截掉的情况，应扩大区域再识别一次。越南语的名称较长，实机会发生
+        /// </summary>
+        [Fact]
+        public void GetArtifactStat_MainAffixNameCutOff_ShouldRetryWithWiderRegion()
+        {
+            //
+            string name = GameTextService.Instance.Get(GameTextKeys.Artifact.Affix.PhysicalDMGBonus, "vi");
+            var ocrService = new FakeOcrService(
+                ["name"],
+                ["type"],
+                [name[..^3], "58,3%"],
+                ["+20"],
+                [name, "58,3%", "0"]);  // 更宽的区域会带上圣遗物图案，误识别出的数字不应影响数值
+            using Mat mat = new Mat(600, 400, MatType.CV_8UC3, Scalar.Black);
+
+            //
+            AutoArtifactSalvageTask sut = new AutoArtifactSalvageTask(new AutoArtifactSalvageTaskParam(5, null, null, null, null, new CultureInfo("vi")), new FakeLogger());
+            ArtifactStat result = sut.GetArtifactStat(mat, ocrService, out string _);
+
+            //
+            Assert.Equal(ArtifactAffixType.PhysicalDMGBonus, result.MainAffix.Type);
+            Assert.Equal(58.3f, result.MainAffix.Value);
+            Assert.True(ocrService.Widths[4] > ocrService.Widths[2]);
+        }
+
+        /// <summary>
         /// 按调用顺序返回预设的识别结果，每个结果为若干行自上而下、靠左排列的文字
         /// </summary>
         private sealed class FakeOcrService(params string[][] results) : IOcrService
         {
             private readonly Queue<string[]> _results = new(results);
 
+            /// <summary>
+            /// 每次识别的图片宽度
+            /// </summary>
+            public List<int> Widths { get; } = [];
+
             public OcrResult OcrResult(Mat mat)
             {
+                Widths.Add(mat.Width);
                 var lines = _results.Dequeue();
                 return new OcrResult(lines
                     .Select((text, i) => new OcrResultRegion(new RotatedRect(new Point2f(20, 20 + i * 30), new Size2f(30, 20), 0), text, 1))
