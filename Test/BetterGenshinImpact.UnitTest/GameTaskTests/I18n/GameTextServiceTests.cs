@@ -80,15 +80,6 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
                 "Domain.LimitedTimeFullyOpen",
                 "Domain.LimitedTimeOpen",
                 "Domain.MatchingChallenge",
-                "Artifact.Affix.CRITDMG",
-                "Artifact.Affix.PhysicalDMGBonus",
-                "Artifact.Affix.PyroDMGBonus",
-                "Artifact.Affix.HydroDMGBonus",
-                "Artifact.Affix.DendroDMGBonus",
-                "Artifact.Affix.ElectroDMGBonus",
-                "Artifact.Affix.AnemoDMGBonus",
-                "Artifact.Affix.CryoDMGBonus",
-                "Artifact.Affix.GeoDMGBonus",
                 "Crafting.Craft",
                 "SereniteaPot.Trust",
                 "SereniteaPot.Tubby",
@@ -233,6 +224,19 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.I18n
             {
                 Assert.Matches(pattern, clientText.Replace(" ", ""));
             }
+        }
+
+        /// <summary>
+        /// 主词条要求整行完全相等，样本取自越南语客户端的实机截图
+        /// </summary>
+        [Theory]
+        [InlineData("vi", GameTextKeys.Artifact.Affix.CRITDMG, "ST Bạo Kích")]
+        [InlineData("vi", GameTextKeys.Artifact.Affix.PhysicalDMGBonus, "Tăng Sát Thương Vật Lý")]
+        [InlineData("vi", GameTextKeys.Artifact.Affix.ElectroDMGBonus, "Tăng ST Nguyên Tố Lôi")]
+        public void ArtifactAffixes_ShouldEqualClientText(string language, string key, string clientText)
+        {
+            Assert.True(CreateSut().TryGet(key, language, out var value));
+            Assert.Equal(clientText, value);
         }
 
         public static IEnumerable<object[]> Languages() => GameTextService.SupportedLanguages.Select(l => new object[] { l });
