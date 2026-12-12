@@ -63,20 +63,7 @@ namespace BetterGenshinImpact.UnitTest.CoreTests.RecognitionTests.OCRTests
         /// </summary>
         public void PaddleOcrService_VariousLangWords_ShouldEqualOrMatch(string cultureInfoName, string word, string? pattern = null)
         {
-            //
-            using Bitmap bitmap = new Bitmap(word.Length * 50, 100);
-
-            using Graphics g = Graphics.FromImage(bitmap);
-            g.Clear(Color.White);
-            using Font font = new Font("Arial", 12);
-            using Brush brush = new SolidBrush(Color.Black);
-            g.DrawString(word, font, brush, 0, 50);
-            using Mat mat4 = bitmap.ToMat();
-            using Mat mat = mat4.CvtColor(ColorConversionCodes.RGBA2RGB);
-
-            //
-            PaddleOcrService sut = paddle.Get(cultureInfoName);
-            string actual = sut.Ocr(mat).Replace(" ", "");
+            string actual = OcrWord(cultureInfoName, word);
 
             //
             if (pattern == null)
@@ -87,6 +74,46 @@ namespace BetterGenshinImpact.UnitTest.CoreTests.RecognitionTests.OCRTests
             {
                 Assert.Matches(pattern, actual);
             }
+        }
+
+        /// <summary>
+        /// 约 36 像素高，接近实机截图中文字行的中位高度（34 像素）。
+        /// 字号 12 只有 18 像素高，声调符号仅剩一两个像素，ể 与 ế 无法区分
+        /// </summary>
+        private const int VietnameseFontSize = 24;
+
+        [DedicatedOcrModelTheory("vi")]
+        [InlineData("Nhận thưởng", "Nhậnthưởng")]
+        [InlineData("Ủy Thác Mỗi Ngày", "ỦyThácMỗiNgày")]
+        [InlineData("Phái Đi Thám Hiểm", "PháiĐiThámHiểm")]
+        [InlineData("Tự động", "Tựđộng")]
+        /// <summary>
+        /// 测试越南语专用模型识别带声调的文字，结果为成功
+        /// </summary>
+        public void PaddleOcrService_VietnameseWords_ShouldEqual(string word, string expected)
+        {
+            Assert.Equal(expected, OcrWord("vi", word, VietnameseFontSize));
+        }
+
+        /// <summary>
+        /// 把文字画成图片再识别，返回去掉空格的结果
+        /// </summary>
+        private string OcrWord(string cultureInfoName, string word, int fontSize = 12)
+        {
+            //
+            using Bitmap bitmap = new Bitmap(word.Length * 50, 100);
+
+            using Graphics g = Graphics.FromImage(bitmap);
+            g.Clear(Color.White);
+            using Font font = new Font("Arial", fontSize);
+            using Brush brush = new SolidBrush(Color.Black);
+            g.DrawString(word, font, brush, 0, 50);
+            using Mat mat4 = bitmap.ToMat();
+            using Mat mat = mat4.CvtColor(ColorConversionCodes.RGBA2RGB);
+
+            //
+            PaddleOcrService sut = paddle.Get(cultureInfoName);
+            return sut.Ocr(mat).Replace(" ", "");
         }
 
         [Fact]

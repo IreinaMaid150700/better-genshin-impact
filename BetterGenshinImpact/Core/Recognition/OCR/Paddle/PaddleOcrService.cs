@@ -47,18 +47,24 @@ public class PaddleOcrService : IOcrService, IDisposable
         public static string TestNumberImagePath =
             Global.Absolute(@"Assets\Model\PaddleOCR\test_pp_ocr_number.png");
 
+        private const string ModelConfigFileName = "inference.yml";
+
+        private static string GetModelConfigPath(BgiOnnxModel recModel)
+        {
+            return Path.Combine(
+                Path.GetDirectoryName(recModel.ModalPath) ??
+                throw new InvalidOperationException("Cannot get model directory"),
+                ModelConfigFileName);
+        }
+
         private static readonly Func<BgiOnnxModel, IReadOnlyList<string>> DefaultRecLabelFunc =
             recModel =>
             {
-                const string modelConfigFileName = "inference.yml";
-                var configFilePath = Path.Combine(
-                    Path.GetDirectoryName(recModel.ModalPath) ??
-                    throw new InvalidOperationException("Cannot get model directory"),
-                    modelConfigFileName);
+                var configFilePath = GetModelConfigPath(recModel);
 
                 if (!File.Exists(configFilePath))
                     throw new FileNotFoundException(
-                        $"PaddleOCR config file {modelConfigFileName} not found: {configFilePath}");
+                        $"PaddleOCR config file {ModelConfigFileName} not found: {configFilePath}");
 
                 using var reader = new StreamReader(configFilePath);
                 var parser = new Parser(reader);
@@ -158,6 +164,22 @@ public class PaddleOcrService : IOcrService, IDisposable
             OcrVersionConfig.PpOcrV5,
             BgiOnnxModel.PaddleOcrRecV5Korean,
             OcrVersionConfig.PpOcrV5);
+
+        public static readonly PaddleOcrModelType V6Vietnamese = Create(
+            BgiOnnxModel.PaddleOcrDetV5,
+            OcrVersionConfig.PpOcrV5,
+            BgiOnnxModel.PaddleOcrRecV6Vietnamese,
+            OcrVersionConfig.PpOcrV6);
+
+        /// <summary>
+        /// 识别模型缺失的文件，空列表表示文件齐全
+        /// </summary>
+        public IReadOnlyList<string> MissingRecognitionFiles()
+        {
+            return new[] { RecognitionModel.ModalPath, GetModelConfigPath(RecognitionModel) }
+                .Where(path => !File.Exists(path))
+                .ToList();
+        }
 
         /// <summary>
         /// 这边多语言部分写的比较丑陋，但是能跑。可以根据PP-OCR的语言列表来优化。

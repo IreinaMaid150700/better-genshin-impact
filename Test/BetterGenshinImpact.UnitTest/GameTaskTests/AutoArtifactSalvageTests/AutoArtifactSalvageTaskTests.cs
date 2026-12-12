@@ -1,4 +1,6 @@
+using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.GameTask.AutoArtifactSalvage;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.GameTask.Model.GameUI;
 using BetterGenshinImpact.UnitTest.CoreTests.RecognitionTests.OCRTests;
 using Microsoft.ClearScript;
@@ -221,6 +223,114 @@ namespace BetterGenshinImpact.UnitTest.GameTaskTests.AutoArtifactSalvageTests
                 a.Type == expectedArtifactAffix.Type && a.Value == expectedArtifactAffix.Value && a.IsUnactivated == expectedArtifactAffix.IsUnactivated);
             }
             Assert.True(result.Level == expectedArtifactStat.Level);
+        }
+
+        /// <summary>
+        /// 测试词条的小数按游戏客户端的写法解析：法语、越南语客户端用逗号作小数点
+        /// </summary>
+        [Theory]
+        [InlineData("zh-Hans", "46.6%", "5.8%")]
+        [InlineData("zh-Hant", "46.6%", "5.8%")]
+        [InlineData("en", "46.6%", "5.8%")]
+        [InlineData("fr", "46,6%", "5,8%")]
+        [InlineData("vi", "46,6%", "5,8%")]
+        public void GetArtifactStat_DecimalValues_ShouldFollowGameLanguage(string language, string mainValue, string minorValue)
+        {
+            //
+            string atk = GameTextService.Instance.Get(GameTextKeys.Artifact.Affix.ATK, language);
+            string def = GameTextService.Instance.Get(GameTextKeys.Artifact.Affix.DEF, language);
+            var ocrService = new FakeOcrService(
+                ["name"],
+                ["type"],
+                [atk, mainValue],
+                ["+20", $"{def}+{minorValue}"]);
+            using Mat mat = new Mat(600, 400, MatType.CV_8UC3, Scalar.Black);
+
+            //
+            AutoArtifactSalvageTask sut = new AutoArtifactSalvageTask(new AutoArtifactSalvageTaskParam(5, null, null, null, null, new CultureInfo(language)), new FakeLogger());
+            ArtifactStat result = sut.GetArtifactStat(mat, ocrService, out string _);
+
+            //
+            Assert.Equal(ArtifactAffixType.ATKPercent, result.MainAffix.Type);
+            Assert.Equal(46.6f, result.MainAffix.Value);
+            ArtifactAffix minorAffix = Assert.Single(result.MinorAffixes);
+            Assert.Equal(ArtifactAffixType.DEFPercent, minorAffix.Type);
+            Assert.Equal(5.8f, minorAffix.Value);
+        }
+
+        /// <summary>
+        /// 测试词条的千位分隔符按游戏客户端的写法解析：越南语客户端用点号，4.780 是四千七百八十
+        /// </summary>
+        [Theory]
+        [InlineData("zh-Hans", "4,780")]
+        [InlineData("en", "4,780")]
+        [InlineData("vi", "4.780")]
+        public void GetArtifactStat_ThousandsValues_ShouldFollowGameLanguage(string language, string mainValue)
+        {
+            //
+            string hp = GameTextService.Instance.Get(GameTextKeys.Artifact.Affix.HP, language);
+            var ocrService = new FakeOcrService(["name"], ["type"], [hp, mainValue], ["+20"]);
+            using Mat mat = new Mat(600, 400, MatType.CV_8UC3, Scalar.Black);
+
+            //
+            AutoArtifactSalvageTask sut = new AutoArtifactSalvageTask(new AutoArtifactSalvageTaskParam(5, null, null, null, null, new CultureInfo(language)), new FakeLogger());
+            ArtifactStat result = sut.GetArtifactStat(mat, ocrService, out string _);
+
+            //
+            Assert.Equal(ArtifactAffixType.HP, result.MainAffix.Type);
+            Assert.Equal(4780f, result.MainAffix.Value);
+        }
+
+        /// <summary>
+        /// 测试主词条名称超出默认识别区域、尾部被截掉的情况，应扩大区域再识别一次。越南语的名称较长，实机会发生
+        /// </summary>
+        [Fact]
+        public void GetArtifactStat_MainAffixNameCutOff_ShouldRetryWithWiderRegion()
+        {
+            //
+            string name = GameTextService.Instance.Get(GameTextKeys.Artifact.Affix.PhysicalDMGBonus, "vi");
+            var ocrService = new FakeOcrService(
+                ["name"],
+                ["type"],
+                [name[..^3], "58,3%"],
+                ["+20"],
+                [name, "58,3%", "0"]);  // 更宽的区域会带上圣遗物图案，误识别出的数字不应影响数值
+            using Mat mat = new Mat(600, 400, MatType.CV_8UC3, Scalar.Black);
+
+            //
+            AutoArtifactSalvageTask sut = new AutoArtifactSalvageTask(new AutoArtifactSalvageTaskParam(5, null, null, null, null, new CultureInfo("vi")), new FakeLogger());
+            ArtifactStat result = sut.GetArtifactStat(mat, ocrService, out string _);
+
+            //
+            Assert.Equal(ArtifactAffixType.PhysicalDMGBonus, result.MainAffix.Type);
+            Assert.Equal(58.3f, result.MainAffix.Value);
+            Assert.True(ocrService.Widths[4] > ocrService.Widths[2]);
+        }
+
+        /// <summary>
+        /// 按调用顺序返回预设的识别结果，每个结果为若干行自上而下、靠左排列的文字
+        /// </summary>
+        private sealed class FakeOcrService(params string[][] results) : IOcrService
+        {
+            private readonly Queue<string[]> _results = new(results);
+
+            /// <summary>
+            /// 每次识别的图片宽度
+            /// </summary>
+            public List<int> Widths { get; } = [];
+
+            public OcrResult OcrResult(Mat mat)
+            {
+                Widths.Add(mat.Width);
+                var lines = _results.Dequeue();
+                return new OcrResult(lines
+                    .Select((text, i) => new OcrResultRegion(new RotatedRect(new Point2f(20, 20 + i * 30), new Size2f(30, 20), 0), text, 1))
+                    .ToArray());
+            }
+
+            public string Ocr(Mat mat) => throw new NotSupportedException();
+
+            public string OcrWithoutDetector(Mat mat) => throw new NotSupportedException();
         }
 
         [Theory]

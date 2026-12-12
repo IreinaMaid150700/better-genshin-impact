@@ -1,3 +1,4 @@
+using BetterGenshinImpact.Core.Recognition;
 using BetterGenshinImpact.Core.Recognition.ONNX;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -19,13 +20,13 @@ namespace BetterGenshinImpact.UnitTest.CoreTests.RecognitionTests.OCRTests
                     {
                         return new PaddleOcrService(new BgiOnnxSessionFactory(new FakeLogger<BgiOnnxFactory>(),
                                 ResolvedInferenceRuntime.Cpu()),
-                            PaddleOcrService.PaddleOcrModelType.FromCultureInfo(new CultureInfo(cultureInfoName)) ?? PaddleOcrService.PaddleOcrModelType.V5);
+                            SelectModel(PaddleOcrModelConfig.V5Auto, cultureInfoName));
                     }
                     else if (version == "V4")
                     {
                         return new PaddleOcrService(new BgiOnnxSessionFactory(new FakeLogger<BgiOnnxFactory>(),
                                 ResolvedInferenceRuntime.Cpu()),
-                            PaddleOcrService.PaddleOcrModelType.FromCultureInfoV4(new CultureInfo(cultureInfoName)) ?? PaddleOcrService.PaddleOcrModelType.V4);
+                            SelectModel(PaddleOcrModelConfig.V4Auto, cultureInfoName));
                     }
                     else
                     {
@@ -33,6 +34,13 @@ namespace BetterGenshinImpact.UnitTest.CoreTests.RecognitionTests.OCRTests
                     }
                 }
             });
+        }
+
+        // 与主程序使用同一套选择规则，有语言专用模型且文件齐全时会用上
+        private static PaddleOcrService.PaddleOcrModelType SelectModel(PaddleOcrModelConfig config, string cultureInfoName)
+        {
+            return PaddleOcrModelSelector.Select(config, new CultureInfo(cultureInfoName),
+                model => model.MissingRecognitionFiles().Count == 0);
         }
     }
 }
