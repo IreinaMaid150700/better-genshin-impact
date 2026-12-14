@@ -45,6 +45,52 @@ public class AutoPickTextLinesTests
 
     [Fact]
     /// <summary>
+    /// 拾取项淡入时文字还没到最亮（实机：尘歌壶作物“Thời gian cần: 1 giờ / 14 phút”），
+    /// 仍应找出两行，不能退回到按拾取键高度截取（会把两行都切成一半）
+    /// </summary>
+    public void Find_FadingTwoLineName_ShouldStillReturnTwoLines()
+    {
+        using var grey = new Mat(120, 285, MatType.CV_8UC1, Scalar.All(40));
+        grey.Rectangle(new Rect(0, 31, 250, 25), Scalar.All(175), -1);
+        grey.Rectangle(new Rect(0, 61, 80, 19), Scalar.All(175), -1);
+
+        var lines = AutoPickTextLines.Find(grey, TextRect, 1);
+
+        Assert.Equal(2, lines.Count);
+    }
+
+    [Fact]
+    /// <summary>
+    /// 两行之间被滚动残影连成一片时只能找到一个高块，应判定为多于一行
+    /// </summary>
+    public void IsTallerThanOneLine_MergedTwoLines_ShouldBeTrue()
+    {
+        using var grey = new Mat(120, 285, MatType.CV_8UC1, Scalar.All(40));
+        grey.Rectangle(new Rect(0, 31, 250, 49), Scalar.All(255), -1);
+
+        var lines = AutoPickTextLines.Find(grey, TextRect, 1);
+
+        Assert.Single(lines);
+        Assert.True(AutoPickTextLines.IsTallerThanOneLine(lines[0], 1));
+    }
+
+    [Fact]
+    /// <summary>
+    /// 普通单行名称（含声调符号与下伸部分）不应被判定为多行
+    /// </summary>
+    public void IsTallerThanOneLine_SingleLine_ShouldBeFalse()
+    {
+        using var grey = new Mat(120, 285, MatType.CV_8UC1, Scalar.All(40));
+        grey.Rectangle(new Rect(0, 41, 200, 30), Scalar.All(255), -1);
+
+        var lines = AutoPickTextLines.Find(grey, TextRect, 1);
+
+        Assert.Single(lines);
+        Assert.False(AutoPickTextLines.IsTallerThanOneLine(lines[0], 1));
+    }
+
+    [Fact]
+    /// <summary>
     /// 单行名称居中于拾取键，上方的选中框边框只有 1 像素高，不能算作一行
     /// </summary>
     public void Find_SingleLineNameWithBoxBorder_ShouldReturnOneLine()

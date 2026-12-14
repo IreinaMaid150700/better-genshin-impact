@@ -34,9 +34,25 @@ public static class AutoPickTextLines
     private const int LinePadding = 2;
 
     /// <summary>
-    /// 白色文字的灰度阈值，拾取框底色较暗
+    /// 1080p 下一行文字（含声调符号、下伸部分与上下留白）的最大高度，更高的是连在一起的多行文字
     /// </summary>
-    private const double TextThreshold = 200;
+    private const int MaxSingleLineHeight = 40;
+
+    /// <summary>
+    /// 文字阈值占区域内最高亮度的比例。拾取项淡入、滚动时文字整体变暗，固定阈值会漏掉文字，
+    /// 按比例取阈值可以保持行结构（最亮时为 200）
+    /// </summary>
+    private const double TextBrightnessRatio = 0.78;
+
+    /// <summary>
+    /// 最低文字阈值，区域内最高亮度低于它时视为没有文字
+    /// </summary>
+    private const double MinTextThreshold = 100;
+
+    /// <summary>
+    /// 一行中亮像素超过该比例时是亮背景而不是文字（文字之间有空隙）
+    /// </summary>
+    private const double MaxInkRatio = 0.95;
 
     /// <summary>
     /// 在拾取键所在行的文字区域上下扩展后查找文字行，按从上到下返回各行区域（坐标与 <paramref name="grey"/> 相同）
@@ -78,6 +94,14 @@ public static class AutoPickTextLines
     }
 
     /// <summary>
+    /// 找到的文字行高于一行文字，说明多行文字连在了一起（如滚动残影填满了行间空隙），无法可靠地逐行识别
+    /// </summary>
+    public static bool IsTallerThanOneLine(Rect line, double scale)
+    {
+        return line.Height > MaxSingleLineHeight * scale;
+    }
+
+    /// <summary>
     /// 逐行识别并用空格拼接
     /// </summary>
     public static string Ocr(Mat src, IReadOnlyList<Rect> lines, IOcrService ocr)
@@ -113,17 +137,25 @@ public static class AutoPickTextLines
     /// </summary>
     private static List<(int Start, int End)> FindSegments(Mat grey, Rect band)
     {
+        var segments = new List<(int Start, int End)>();
         using var roi = new Mat(grey, band);
+        roi.MinMaxLoc(out double _, out double maxBrightness);
+        if (maxBrightness < MinTextThreshold)
+        {
+            return segments;
+        }
+
         using var bin = new Mat();
-        Cv2.Threshold(roi, bin, TextThreshold, 255, ThresholdTypes.Binary);
+        Cv2.Threshold(roi, bin, Math.Max(MinTextThreshold, maxBrightness * TextBrightnessRatio), 255, ThresholdTypes.Binary);
         using var rowSums = new Mat();
         Cv2.Reduce(bin, rowSums, ReduceDimension.Column, ReduceTypes.Sum, MatType.CV_32SC1.Value);
 
-        var segments = new List<(int Start, int End)>();
+        var maxInk = band.Width * MaxInkRatio;
         var start = -1;
         for (var y = 0; y < band.Height; y++)
         {
-            var active = rowSums.At<int>(y, 0) / 255 >= 2;
+            var ink = rowSums.At<int>(y, 0) / 255;
+            var active = ink >= 2 && ink <= maxInk;
             if (active && start < 0)
             {
                 start = y;
