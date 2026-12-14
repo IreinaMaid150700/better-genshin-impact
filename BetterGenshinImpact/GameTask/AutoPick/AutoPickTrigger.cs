@@ -476,6 +476,11 @@ public partial class AutoPickTrigger : ITaskTrigger
             using var textMat = new Mat(content.CaptureRectArea.CacheGreyMat, textRect);
             text = TextInferenceFactory.Pick.Value.Inference(textMat);
         }
+        else if (AutoPickTextLines.Find(content.CaptureRectArea.CacheGreyMat, textRect, scale) is { Count: >= 2 } lines)
+        {
+            // 名称折成两行（拉丁文字的长名称），按拾取键高度截取会切掉文字，逐行识别后拼接
+            text = AutoPickTextLines.Ocr(content.CaptureRectArea.SrcMat, lines, OcrFactory.Paddle);
+        }
         else
         {
             using var textMat = new Mat(content.CaptureRectArea.SrcMat, textRect);
