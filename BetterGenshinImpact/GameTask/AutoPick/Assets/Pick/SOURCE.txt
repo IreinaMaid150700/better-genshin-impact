@@ -1,0 +1,1 @@
+source=https://github.com/DimbreathBot/AnimeGameData commit=a311cd77d7dafbd2bedc7d3cac4e986c6125b586 (CNRELWin7.2.0, 2026-11-12)
