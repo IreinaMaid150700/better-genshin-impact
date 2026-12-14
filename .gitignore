@@ -14,6 +14,8 @@ Build/
 Build/*
 !Build/BetterGenshinImpact.I18nSync/
 !Build/BetterGenshinImpact.I18nSync/**
+!Build/BetterGenshinImpact.AutoPickListGen/
+!Build/BetterGenshinImpact.AutoPickListGen/**
 !Build/Scripts/
 Build/Scripts/*
 !Build/Scripts/i18n-sync.ps1
