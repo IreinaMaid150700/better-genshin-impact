@@ -6,6 +6,7 @@ using BetterGenshinImpact.Core.Recognition.OCR;
 using BetterGenshinImpact.Core.Recognition.ONNX.SVTR;
 using BetterGenshinImpact.Core.Script.Dependence.Model.TimerConfig;
 using BetterGenshinImpact.GameTask.AutoPick.Assets;
+using BetterGenshinImpact.GameTask.I18n;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.Service;
 using BetterGenshinImpact.View.Windows;
@@ -66,6 +67,21 @@ public partial class AutoPickTrigger : ITaskTrigger
     /// </summary>
     private AutoPickFuzzyMatcher _whitelistFuzzyMatcher = AutoPickFuzzyMatcher.Empty;
 
+    /// <summary>
+    /// 非简体中文客户端的不拾取模板，由 TextMap 按 <see cref="AutoPickDoNotPickRules"/> 生成
+    /// </summary>
+    private AutoPickPatternList _doNotPickPatterns = AutoPickPatternList.Empty;
+
+    /// <summary>
+    /// 已提示过缺少默认名单的语言，每种语言只提示一次
+    /// </summary>
+    private readonly HashSet<string> _missingListWarnedLanguages = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 已提示过 Yap 不支持的语言，每种语言只提示一次
+    /// </summary>
+    private readonly HashSet<string> _yapFallbackWarnedLanguages = new(StringComparer.OrdinalIgnoreCase);
+
     private RecognitionObject _pickRo = null!;
 
     /// <summary>
@@ -81,7 +97,12 @@ public partial class AutoPickTrigger : ITaskTrigger
     /// <summary>
     /// 当前名单对应的缓存键，键不变就不重读文件
     /// </summary>
-    private (AutoPickMode Mode, bool BlacklistModePickEnabled, bool WhitelistModeDoNotPickEnabled, int Version)? _loadedListKey;
+    private (AutoPickMode Mode, bool BlacklistModePickEnabled, bool WhitelistModeDoNotPickEnabled, string Language, int Version)? _loadedListKey;
+
+    /// <summary>
+    /// 非简体中文客户端的默认名单目录，子目录为游戏语言，文件由 Build/BetterGenshinImpact.AutoPickListGen 从 TextMap 生成
+    /// </summary>
+    private const string LanguageListDirectory = @"GameTask\AutoPick\Assets\Pick";
 
     /// <summary>
     /// 名单文件被界面修改后调用，下一次拾取时重读
@@ -106,9 +127,9 @@ public partial class AutoPickTrigger : ITaskTrigger
     /// <summary>
     /// 拾取模式、名单开关或名单文件变化时重读名单，否则直接使用缓存
     /// </summary>
-    private void EnsureLists(AutoPickConfig config)
+    private void EnsureLists(AutoPickConfig config, string language)
     {
-        var key = (config.Mode, config.BlacklistModePickEnabled, config.WhitelistModeDoNotPickEnabled, Volatile.Read(ref _listVersion));
+        var key = (config.Mode, config.BlacklistModePickEnabled, config.WhitelistModeDoNotPickEnabled, language, Volatile.Read(ref _listVersion));
         if (_loadedListKey == key)
         {
             return;
@@ -116,10 +137,13 @@ public partial class AutoPickTrigger : ITaskTrigger
 
         // 读取失败时也记下这个键，同一份配置只提示一次
         _loadedListKey = key;
-        LoadLists(config);
+        LoadLists(config, language);
     }
 
-    private void LoadLists(AutoPickConfig config)
+    /// <summary>
+    /// 读取名单。所有集合保存的是 <see cref="AutoPickText.ToKey"/> 生成的匹配键：中文即原文，其他语言为归一化后的文字
+    /// </summary>
+    private void LoadLists(AutoPickConfig config, string language)
     {
         var blackList = new HashSet<string>();
         var fuzzyBlackList = new List<string>();
@@ -127,30 +151,47 @@ public partial class AutoPickTrigger : ITaskTrigger
         var whitelistModeFinalPickList = new HashSet<string>();
         var whitelistModeDoNotPickList = new HashSet<string>();
         var whitelistFuzzyMatcher = AutoPickFuzzyMatcher.Empty;
+        var doNotPickPatterns = AutoPickPatternList.Empty;
+        var isBaseLanguage = string.Equals(language, GameTextService.BaseLanguage, StringComparison.OrdinalIgnoreCase);
+
+        if (!isBaseLanguage)
+        {
+            doNotPickPatterns = AutoPickPatternList.Create(ReadLanguageJson("default_pick_do_not_pick_patterns.json", language), language);
+        }
 
         if (config.Mode == AutoPickMode.Blacklist)
         {
-            blackList = ReadJson(@"Assets\Config\Pick\default_pick_black_lists.json");
-            blackList.UnionWith(ReadText(@"User\pick_black_lists.txt"));
-            fuzzyBlackList = ReadTextList(@"User\pick_fuzzy_black_lists.txt");
+            blackList = AutoPickText.ToKeySet(isBaseLanguage
+                ? ReadJson(@"Assets\Config\Pick\default_pick_black_lists.json")
+                : ReadLanguageJson("default_pick_black_lists.json", language), language);
+            blackList.UnionWith(AutoPickText.ToKeySet(ReadText(@"User\pick_black_lists.txt"), language));
+            fuzzyBlackList = ReadTextList(@"User\pick_fuzzy_black_lists.txt")
+                .Select(item => AutoPickText.IsChinese(language) ? item : AutoPickText.ToKey(AutoPickText.Clean(item, language), language))
+                .Where(item => item.Length > 0)
+                .ToList();
 
             if (config.BlacklistModePickEnabled)
             {
-                whiteList = ReadText(@"User\pick_white_lists.txt");
+                whiteList = AutoPickText.ToKeySet(ReadText(@"User\pick_white_lists.txt"), language);
             }
         }
         else
         {
-            whitelistModeFinalPickList = ReadJson(@"Assets\Config\Pick\default_pick_white_lists.json");
-            whitelistModeFinalPickList.UnionWith(ReadText(@"User\pick_whitelist_mode_pick_lists.txt"));
+            whitelistModeFinalPickList = AutoPickText.ToKeySet(isBaseLanguage
+                ? ReadJson(@"Assets\Config\Pick\default_pick_white_lists.json")
+                : ReadLanguageJson("default_pick_white_lists.json", language), language);
+            whitelistModeFinalPickList.UnionWith(AutoPickText.ToKeySet(ReadText(@"User\pick_whitelist_mode_pick_lists.txt"), language));
             if (config.WhitelistModeDoNotPickEnabled)
             {
-                whitelistModeDoNotPickList = ReadText(@"User\pick_whitelist_mode_do_not_pick_lists.txt");
+                whitelistModeDoNotPickList = AutoPickText.ToKeySet(ReadText(@"User\pick_whitelist_mode_do_not_pick_lists.txt"), language);
                 whitelistModeFinalPickList.ExceptWith(whitelistModeDoNotPickList);
             }
 
-            // 模糊匹配规则必须在最终拾取列表确定后读取，用它过滤规则
-            whitelistFuzzyMatcher = ReadFuzzyRules(@"Assets\Config\Pick\default_pick_fuzzy_white_lists.json", whitelistModeFinalPickList);
+            // 模糊匹配规则是简体中文的易错字规则；必须在最终拾取列表确定后读取，用它过滤规则
+            if (isBaseLanguage)
+            {
+                whitelistFuzzyMatcher = ReadFuzzyRules(@"Assets\Config\Pick\default_pick_fuzzy_white_lists.json", whitelistModeFinalPickList);
+            }
         }
 
         // 使用完整的新集合替换旧集合，防止关闭规则或切换模式后残留旧数据。
@@ -160,6 +201,26 @@ public partial class AutoPickTrigger : ITaskTrigger
         _whitelistModeFinalPickList = whitelistModeFinalPickList;
         _whitelistModeDoNotPickList = whitelistModeDoNotPickList;
         _whitelistFuzzyMatcher = whitelistFuzzyMatcher;
+        _doNotPickPatterns = doNotPickPatterns;
+    }
+
+    /// <summary>
+    /// 读取非简体中文客户端的默认名单。文件不存在时只用图标与用户名单工作，并对该语言提示一次
+    /// </summary>
+    private HashSet<string> ReadLanguageJson(string fileName, string language)
+    {
+        var path = Path.Combine(LanguageListDirectory, language, fileName);
+        if (!File.Exists(Global.Absolute(path)))
+        {
+            if (_missingListWarnedLanguages.Add(language))
+            {
+                _logger.LogWarning("自动拾取缺少游戏语言 {Language} 的默认名单，只按图标与用户名单拾取：{Path}", language, path);
+            }
+
+            return [];
+        }
+
+        return ReadJson(path);
     }
 
     /// <summary>
@@ -325,7 +386,8 @@ public partial class AutoPickTrigger : ITaskTrigger
 
         var scale = TaskContext.Instance().SystemInfo.AssetScale;
         var config = TaskContext.Instance().Config.AutoPickConfig;
-        EnsureLists(config);
+        var language = GameTextService.CurrentLanguage;
+        EnsureLists(config, language);
 
         // 存在 L 键位是千星奇遇，无需拾取
         using var lKeyRa = content.CaptureRectArea.Find(RecognitionAssets.Get("AutoPick", "L", content.CaptureRectArea));
@@ -409,10 +471,24 @@ public partial class AutoPickTrigger : ITaskTrigger
         }
 
         string text;
-        if (config.OcrEngine == nameof(PickOcrEngineEnum.Yap))
+        if (UseYap(config, language))
         {
             using var textMat = new Mat(content.CaptureRectArea.CacheGreyMat, textRect);
             text = TextInferenceFactory.Pick.Value.Inference(textMat);
+        }
+        else if (AutoPickTextLines.Find(content.CaptureRectArea.CacheGreyMat, textRect, scale) is { Count: >= 1 } lines
+                 && (lines.Count >= 2 || AutoPickTextLines.IsTallerThanOneLine(lines[0], scale)))
+        {
+            if (lines.Count == 1)
+            {
+                // 多行文字连在一起（拾取项滚动时的残影），按拾取键高度截取只能读到被切开的文字，
+                // 可能误按不拾取的交互项，等下一帧画面稳定后再识别
+                Debug.WriteLine("AutoPickTrigger: 多行文字无法分行，跳过本次拾取");
+                return;
+            }
+
+            // 名称折成两行（拉丁文字的长名称），按拾取键高度截取会切掉文字，逐行识别后拼接
+            text = AutoPickTextLines.Ocr(content.CaptureRectArea.SrcMat, lines, OcrFactory.Paddle);
         }
         else
         {
@@ -453,29 +529,32 @@ public partial class AutoPickTrigger : ITaskTrigger
         speedTimer.Record("文字识别");
         if (!string.IsNullOrEmpty(text))
         {
-            // 处理OCR识别结果，清理无效字符并确保引号配对
-            text = ProcessOcrText(text);
+            // 处理OCR识别结果，按游戏语言清理无效字符
+            text = AutoPickText.Clean(text, language);
 
-            if (DoNotPick(text))
+            if (AutoPickDoNotPickRules.IsMatch(text) || _doNotPickPatterns.IsMatch(text))
             {
                 return;
             }
 
-            // 单个字符不拾取，盐、糖除外
-            if (text.Length <= 1 && text != "盐" && text != "糖")
+            // 太短的文字视为识别噪声
+            if (AutoPickText.IsTooShort(text, language))
             {
                 return;
             }
+
+            // 名单中保存的是匹配键，日志仍输出识别到的原文
+            var key = AutoPickText.ToKey(text, language);
 
             if (config.Mode == AutoPickMode.Whitelist)
             {
-                if (_whitelistModeFinalPickList.Contains(text))
+                if (_whitelistModeFinalPickList.Contains(key))
                 {
                     LogPick(content, text);
                     InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
                 }
                 else if (_whitelistFuzzyMatcher.TryMatch(text, out var fuzzyRule)
-                         && !_whitelistModeDoNotPickList.Contains(text))
+                         && !_whitelistModeDoNotPickList.Contains(key))
                 {
                     // 精确未命中时才尝试模糊匹配；OCR 原文命中不拾取列表时以用户排除为准
                     LogFuzzyPick(content, fuzzyRule, text);
@@ -485,7 +564,7 @@ public partial class AutoPickTrigger : ITaskTrigger
                 return;
             }
 
-            if (config.BlacklistModePickEnabled && _whiteList.Contains(text))
+            if (config.BlacklistModePickEnabled && _whiteList.Contains(key))
             {
                 LogPick(content, text);
                 InputHub.Foreground.Keyboard.KeyPress(_autoPickAssets.PickVk);
@@ -500,14 +579,14 @@ public partial class AutoPickTrigger : ITaskTrigger
                 return;
             }
 
-            if (_blackList.Contains(text))
+            if (_blackList.Contains(key))
             {
                 return;
             }
 
             if (_fuzzyBlackList.Count > 0)
             {
-                if (_fuzzyBlackList.Any(item => text.Contains(item)))
+                if (_fuzzyBlackList.Any(item => key.Contains(item)))
                 {
                     return;
                 }
@@ -522,45 +601,24 @@ public partial class AutoPickTrigger : ITaskTrigger
         speedTimer.DebugPrint();
     }
 
-    private bool DoNotPick(string text)
+    /// <summary>
+    /// Yap 模型只认识中文，其他游戏语言即使选择了 Yap 也改用 Paddle，并对该语言提示一次
+    /// </summary>
+    private bool UseYap(AutoPickConfig config, string language)
     {
-        // 唯一一个动态拾取项，特殊处理，不拾取
-        if (text.Contains("长时间"))
+        if (config.OcrEngine != nameof(PickOcrEngineEnum.Yap))
+        {
+            return false;
+        }
+
+        if (AutoPickText.CanUseYap(language))
         {
             return true;
         }
 
-        // 纳塔部落中文名特殊处理，不拾取
-        if (text.Contains("我在") && (text.Contains("声望") || text.Contains("回声") || text.Contains("悬木人") ||
-                                    text.Contains("流泉")))
+        if (_yapFallbackWarnedLanguages.Add(language))
         {
-            return true;
-        }
-
-        // 挪德卡莱聚所中文名特殊处理，不拾取
-        if (text.Contains("聚所"))
-        {
-            return true;
-        }
-
-        if (text.Contains("霜月") && text.Contains("坊"))
-        {
-            return true;
-        }
-
-        if (text.Contains("叮铃") || text.Contains("眶螂") || (text.Contains("蛋卷") && text.Contains("坊")))
-        {
-            return true;
-        }
-
-        if (text.Contains("西风成垒") || text.Contains("望崖营壁") || text.Contains("魔女的花园"))
-        {
-            return true;
-        }
-        
-        if (text.Contains("月谕圣牌"))
-        {
-            return true;
+            _logger.LogWarning("自动拾取的 Yap 文字识别只支持中文，游戏语言 {Language} 改用 Paddle 识别", language);
         }
 
         return false;
@@ -647,112 +705,4 @@ public partial class AutoPickTrigger : ITaskTrigger
         return shouldLog;
     }
 
-    /// <summary>
-    /// 高性能处理OCR识别的文字结果
-    /// 1. 替换【、[ 为「，替换】、] 为」
-    /// 2. 清理左边非「字符和中文的字符
-    /// 3. 清理右边非」字符和中文的字符  
-    /// 4. 确保引号配对：有「必有」，有」必有「
-    /// </summary>
-    /// <param name="text">OCR识别的原始文字</param>
-    /// <returns>处理后的文字</returns>
-    private static string ProcessOcrText(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-            return text;
-
-        // 0. 首先替换相似的括号字符并删除换行符、空格，使用Span<char>进行原地替换以获得最佳性能
-        Span<char> chars = stackalloc char[text.Length];
-        text.AsSpan().CopyTo(chars);
-
-        int writeIndex = 0;
-        bool hasChanges = false;
-
-        for (int i = 0; i < chars.Length; i++)
-        {
-            char c = chars[i];
-
-            // 跳过换行符、回车符、空格、制表符等空白字符
-            if (char.IsWhiteSpace(c))
-            {
-                hasChanges = true;
-                continue;
-            }
-
-            // 替换括号字符
-            if (c == '【' || c == '[')
-            {
-                chars[writeIndex++] = '「';
-                hasChanges = true;
-            }
-            else if (c == '】' || c == ']')
-            {
-                chars[writeIndex++] = '」';
-                hasChanges = true;
-            }
-            else
-            {
-                chars[writeIndex++] = c;
-            }
-        }
-
-        // 如果有变化，使用处理后的字符；否则使用原字符串的Span
-        ReadOnlySpan<char> span = hasChanges ? chars.Slice(0, writeIndex) : text.AsSpan();
-        int start = 0;
-        int end = span.Length - 1;
-
-        // 1. 从左边开始，删除非「字符和中文的字符
-        while (start <= end)
-        {
-            char c = span[start];
-            if (c == '「' || (c >= 0x4E00 && c <= 0x9FFF)) // 「字符或中文字符
-                break;
-            start++;
-        }
-
-        // 2. 从右边开始，删除非」字符和中文的字符
-        while (end >= start)
-        {
-            char c = span[end];
-            if (c == '」' || c == '！' || (c >= 0x4E00 && c <= 0x9FFF)) // 」字符或中文字符
-                break;
-            end--;
-        }
-
-        // 如果所有字符都被删除了
-        if (start > end)
-            return string.Empty;
-
-        // 获取清理后的文字
-        var cleanedSpan = span.Slice(start, end - start + 1);
-
-        // 3. 检查并补充引号配对
-        bool hasLeftQuote = false;
-        bool hasRightQuote = false;
-
-        // 快速扫描是否存在引号
-        for (int i = 0; i < cleanedSpan.Length; i++)
-        {
-            if (cleanedSpan[i] == '「')
-                hasLeftQuote = true;
-            else if (cleanedSpan[i] == '」')
-                hasRightQuote = true;
-        }
-
-        // 根据引号配对规则补充
-        if (hasLeftQuote && !hasRightQuote)
-        {
-            // 有「但没有」，在末尾补充」
-            Debug.WriteLine("补充缺失的右引号");
-            return string.Concat(cleanedSpan, "」");
-        }
-        else if (hasRightQuote && !hasLeftQuote)
-        {
-            // 有」但没有「，在开头补充「
-            Debug.WriteLine("补充缺失的左引号");
-            return string.Concat("「", cleanedSpan);
-        }
-
-        return cleanedSpan.ToString();
-    }
 }
