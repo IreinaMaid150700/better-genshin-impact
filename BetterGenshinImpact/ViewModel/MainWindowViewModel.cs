@@ -327,7 +327,7 @@ public partial class MainWindowViewModel : ObservableObject, IViewModel
     [RelayCommand]
     private void OnClosing(CancelEventArgs e)
     {
-        if (_childSessionService.HasActiveChildSession())
+        if (_childSessionService.HasActiveOwnedChildSession())
         {
             e.Cancel = true;
             ThemedMessageBox.Warning(

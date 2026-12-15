@@ -166,7 +166,7 @@ public partial class ChildSessionWindowViewModel : ViewModel
         ? SmallWindowWidth
         : DefaultWindowWidth;
 
-    public bool HasChildSession => _childSessionService.ChildSessionId is not null;
+    public bool HasActiveOwnedChildSession() => _childSessionService.HasActiveOwnedChildSession();
 
     public bool IsSessionInteractionEnabled => !IsSessionClosing;
 
@@ -763,7 +763,6 @@ public partial class ChildSessionWindowViewModel : ViewModel
                 ? "正在确认桌面分身会话已注销"
                 : $"正在注销桌面分身会话 {childSessionId.Value}";
             ConnectionStatusToolTip = "关闭期间已暂停桌面分身操作，完成后窗口会自动隐藏。";
-            OnPropertyChanged(nameof(HasChildSession));
             return;
         }
 
@@ -804,7 +803,6 @@ public partial class ChildSessionWindowViewModel : ViewModel
             ? "桌面分身会话未创建"
             : $"桌面分身会话 {childSessionId.Value}";
         ConnectionStatusToolTip = _childSessionService.StatusText;
-        OnPropertyChanged(nameof(HasChildSession));
     }
 
     private static void ShowError(Exception exception)

@@ -34,6 +34,7 @@ public sealed class ChildSessionService : IDisposable
     private readonly ChildSessionConfig _config;
     private readonly ILogger<ChildSessionService> _logger;
     private readonly DispatcherTimer _statusTimer;
+    private readonly ChildSessionOwnership _ownership = new();
     private readonly SemaphoreSlim _launchSemaphore = new(1, 1);
     private readonly CancellationTokenSource _disposeCancellationTokenSource = new();
 
@@ -120,15 +121,15 @@ public sealed class ChildSessionService : IDisposable
     public string EnvironmentIssueSummary =>
         ChildSessionEnvironmentCheck.BuildSummary(_environmentIssues);
 
-    public bool HasActiveChildSession()
+    public bool HasActiveOwnedChildSession()
     {
-        if (!_instanceService.Context.IsRoot)
+        if (!_instanceService.Context.IsRoot || _desktopWindow is null)
         {
             return false;
         }
 
         RefreshState();
-        return ChildSessionId is not null;
+        return ChildSessionId.HasValue && ChildSessionId == _ownership.OwnedSessionId;
     }
 
     public ChildSessionService(
@@ -182,6 +183,7 @@ public sealed class ChildSessionService : IDisposable
             }
             catch
             {
+                _ownership.CancelConnection();
                 _autoLaunchBetterGiPending = false;
                 _initialConnectionRetriesRemaining = 0;
                 completionSource.TrySetResult(false);
@@ -372,6 +374,8 @@ public sealed class ChildSessionService : IDisposable
     public async Task LogoffAndHideAsync()
     {
         ThrowIfDisposed();
+        var ownedSessionId = _ownership.OwnedSessionId;
+        _ownership.CancelConnection();
         _autoLaunchBetterGiPending = false;
         _initialConnectionRetriesRemaining = 0;
         _pendingRdpSettingChanges = RdpSettingChange.None;
@@ -384,7 +388,9 @@ public sealed class ChildSessionService : IDisposable
             TryDisconnectRdpHost();
             RefreshState("正在断开 RDP 并注销 BetterGI 桌面分身");
 
-            var terminatedSessionId = await Task.Run(ChildSessionNativeMethods.TerminateChildSession);
+            var terminatedSessionId = ownedSessionId is uint sessionId
+                ? await Task.Run(() => ChildSessionNativeMethods.TerminateChildSession(sessionId, wait: true))
+                : null;
             _desktopWindow?.Hide();
             RefreshState(terminatedSessionId is null
                 ? "当前没有桌面分身会话，桌面分身窗口已隐藏"
@@ -410,10 +416,15 @@ public sealed class ChildSessionService : IDisposable
 
         try
         {
-            var enabled = ChildSessionNativeMethods.IsChildSessionsEnabled();
-            ChildSessionId = ChildSessionNativeMethods.TryGetChildSessionId();
+            var sessionKnown = ChildSessionNativeMethods.TryGetChildSessionId(out var sessionId);
+            ChildSessionId = sessionId;
             ConnectedState = _desktopWindow?.RdpHost.ConnectedState ?? 0;
+            if (sessionKnown)
+            {
+                _ownership.Update(sessionId, connected: ConnectedState == 1);
+            }
 
+            var enabled = ChildSessionNativeMethods.IsChildSessionsEnabled();
             var connectionText = ConnectedState switch
             {
                 0 => I18nService.Instance.Translate("未连接"),
@@ -456,16 +467,17 @@ public sealed class ChildSessionService : IDisposable
         if (_desktopWindow is not null)
         {
             _desktopWindow.IsVisibleChanged -= OnDesktopWindowVisibilityChanged;
+            _desktopWindow.RdpHost.ConnectionStarting -= OnRdpConnectionStarting;
             _desktopWindow.RdpHost.ConnectionFailed -= OnRdpConnectionFailed;
             _desktopWindow.RdpHost.LoginCompleted -= OnRdpLoginCompleted;
             TryDisconnectRdpHost();
         }
 
-        if (_instanceService.Context.IsRoot)
+        if (_instanceService.Context.IsRoot && _ownership.OwnedSessionId is uint sessionId)
         {
             try
             {
-                _ = ChildSessionNativeMethods.TerminateChildSession(wait: false);
+                _ = ChildSessionNativeMethods.TerminateChildSession(sessionId, wait: false);
             }
             catch (Exception exception) when (IsExpectedChildSessionException(exception))
             {
@@ -511,6 +523,7 @@ public sealed class ChildSessionService : IDisposable
 
         _desktopWindow = _serviceProvider.GetRequiredService<ChildSessionWindow>();
         _desktopWindow.IsVisibleChanged += OnDesktopWindowVisibilityChanged;
+        _desktopWindow.RdpHost.ConnectionStarting += OnRdpConnectionStarting;
         _desktopWindow.RdpHost.ConnectionFailed += OnRdpConnectionFailed;
         _desktopWindow.RdpHost.LoginCompleted += OnRdpLoginCompleted;
         _desktopWindow.RdpHost.SetSmartSizing(_config.SmartSizingEnabled);
@@ -676,10 +689,23 @@ public sealed class ChildSessionService : IDisposable
         RefreshState();
     }
 
+    private void OnRdpConnectionStarting(object? sender, EventArgs e)
+    {
+        if (ChildSessionNativeMethods.TryGetChildSessionId(out var sessionId))
+        {
+            _ownership.BeginConnection(sessionId);
+        }
+        else
+        {
+            _ownership.CancelConnection();
+        }
+    }
+
     private void OnRdpConnectionFailed(
         object? sender,
         ChildSessionConnectionFailedEventArgs e)
     {
+        _ownership.CancelConnection();
         _lastConnectionFailure = e;
 
         if (e.CredentialRejected)
@@ -914,6 +940,7 @@ public sealed class ChildSessionService : IDisposable
     /// </summary>
     private void CompleteConnectionFailure(ChildSessionConnectionFailedEventArgs e)
     {
+        _ownership.CancelConnection();
         // 统一在这里补充诊断，让「重试耗尽」和「连接超时」两条失败路径给出同样的信息。
         var diagnosed = new ChildSessionConnectionFailedEventArgs(
             $"{e.Message}{BuildFailureDiagnosis()}",
